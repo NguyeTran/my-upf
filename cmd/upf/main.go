@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"myupf/internal/n4"
+	"myupf/internal/session"
 )
 
 var (
@@ -25,8 +26,9 @@ func main() {
 	flag.Parse()
 	fmt.Println("========== myupf ==========")
 
-	// ===== Module U1: PFCP server (Heartbeat, Association Setup) =====
-	srv, err := n4.New(net.ParseIP(*n4Addr))
+	// ===== Modules U1–U2: PFCP server (Heartbeat, Association, Session Establishment/Modification/Deletion) =====
+	store := session.NewStore() // rule tables: written by N4, read by the data plane
+	srv, err := n4.New(net.ParseIP(*n4Addr), store)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"myupf/internal/pfcp"
+	"myupf/internal/session"
 )
 
 // Server: one UDP socket on the N4 address; every request from the SMF gets exactly one response.
@@ -17,16 +18,17 @@ type Server struct {
 	Hex    bool      // print the raw bytes of every message (for comparing with Wireshark)
 
 	peers map[string]time.Time // SMFs that completed Association Setup → their Recovery Time Stamp
+	store *session.Store       // rule tables, shared with the data plane (Module U2)
 }
 
 // New opens UDP 8805 on addr (the N4 address the SMF is configured to use, e.g. 127.0.0.8).
-func New(addr net.IP) (*Server, error) {
+func New(addr net.IP, store *session.Store) (*Server, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: addr, Port: pfcp.Port})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open UDP %s:%d: %w", addr, pfcp.Port, err)
 	}
 	fmt.Printf("[N4 ] PFCP listening on %s:%d (Node ID %s)\n", addr, pfcp.Port, addr)
-	return &Server{conn: conn, nodeID: addr, start: time.Now(), peers: map[string]time.Time{}}, nil
+	return &Server{conn: conn, nodeID: addr, start: time.Now(), peers: map[string]time.Time{}, store: store}, nil
 }
 
 // Run: receive loop. Never returns unless the socket is closed.
@@ -73,6 +75,12 @@ func (s *Server) handle(msg []byte, peer *net.UDPAddr) []byte {
 		return s.heartbeat(h)
 	case pfcp.MsgAssociationSetupReq:
 		return s.associationSetup(h, ies, peer)
+	case pfcp.MsgSessionEstReq: // Module U2
+		return s.establishment(h, ies)
+	case pfcp.MsgSessionModReq:
+		return s.modification(h, ies)
+	case pfcp.MsgSessionDelReq:
+		return s.deletion(h)
 	}
 	fmt.Printf("[N4 ]   (not supported yet, no response)\n")
 	return nil
